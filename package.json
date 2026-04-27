@@ -1,0 +1,28 @@
+{
+  "name": "openclaw-watchdog",
+  "version": "1.0.0",
+  "description": "Cross-platform watchdog and self-healer for OpenClaw. Tracks what fixed what, tunes its own thresholds, refuses to loop-restart.",
+  "main": "index.js",
+  "bin": {
+    "openclaw-watchdog": "./bin/openclaw-watchdog"
+  },
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "openclaw",
+    "watchdog",
+    "monitor",
+    "gateway",
+    "self-healing"
+  ],
+  "author": "Simon Paige <simonlpaige@gmail.com>",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/simonlpaige/openclaw-watchdog"
+  }
+}

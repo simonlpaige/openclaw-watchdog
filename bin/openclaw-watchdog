@@ -1,0 +1,120 @@
+#!/usr/bin/env node
+'use strict';
+
+const {
+  runCheck,
+  watchDaemon,
+  getStatus,
+  analyzePatterns,
+  writePatternsFile,
+  resetCircuitBreaker,
+  loadState,
+  saveState,
+  loadConfig,
+} = require('../index');
+
+const args = process.argv.slice(2);
+const command = args.find(a => !a.startsWith('-')) || 'check';
+const hasFlag = (f) => args.includes(f);
+
+async function main() {
+  switch (command) {
+    case 'check': {
+      const result = await runCheck({ fix: false });
+      if (result.healthy) {
+        console.log('OK - OpenClaw gateway is up');
+        process.exit(0);
+      } else {
+        const issues = Object.entries(result.checks)
+          .filter(([, v]) => v && !v.ok && !v.skipped)
+          .map(([k]) => k)
+          .join(', ');
+        console.log(`UNHEALTHY: ${issues}`);
+        process.exit(1);
+      }
+      break;
+    }
+
+    case 'fix': {
+      const result = await runCheck({ fix: true });
+      if (result.healthy) {
+        const fixAction = result.actions.find(a => a.type === 'fix_ladder');
+        if (fixAction && fixAction.level) {
+          console.log(`Fixed via ${fixAction.level} in ${Math.round((fixAction.mttrMs || 0) / 1000)}s`);
+        } else {
+          console.log('OK - no fix needed');
+        }
+        process.exit(0);
+      } else {
+        const fail = result.actions.find(a => !a.success);
+        console.log(`Fix failed: ${fail ? fail.reason : 'unknown'}`);
+        console.log('Manual restart required. Reset circuit breaker first if tripped:');
+        console.log('  openclaw-watchdog reset');
+        process.exit(1);
+      }
+      break;
+    }
+
+    case 'watch': {
+      const cfg = loadConfig();
+      await watchDaemon(cfg);
+      break;
+    }
+
+    case 'status': {
+      const status = getStatus();
+      console.log(JSON.stringify(status, null, 2));
+      break;
+    }
+
+    case 'patterns': {
+      writePatternsFile();
+      const p = analyzePatterns();
+      if (p.total === 0) {
+        console.log('No incidents recorded yet.');
+        break;
+      }
+      console.log(`Total incidents: ${p.total}`);
+      console.log(`First seen: ${p.firstSeen}`);
+      console.log(`Last seen: ${p.lastSeen}`);
+      console.log('');
+      console.log('Top recurring types:');
+      for (const entry of p.top) {
+        console.log(`  ${entry.type}: ${entry.count} (${entry.pct}%)`);
+      }
+      break;
+    }
+
+    case 'reset': {
+      const state = loadState();
+      resetCircuitBreaker(state);
+      saveState(state);
+      console.log('Circuit breaker reset. Watchdog will attempt fixes again.');
+      break;
+    }
+
+    default: {
+      console.error(`Unknown command: ${command}`);
+      console.error('');
+      console.error('Usage:');
+      console.error('  openclaw-watchdog check      Check gateway health (no changes)');
+      console.error('  openclaw-watchdog fix         Check and auto-heal if down');
+      console.error('  openclaw-watchdog watch       Run continuously every N minutes');
+      console.error('  openclaw-watchdog status      Print JSON status report');
+      console.error('  openclaw-watchdog patterns    Show learned incident patterns');
+      console.error('  openclaw-watchdog reset       Clear circuit breaker after manual fix');
+      process.exit(1);
+    }
+  }
+}
+
+// Handle --fix as a flag alias for the 'fix' command (backward compat)
+if (hasFlag('--fix') && command === 'check') {
+  process.argv.splice(process.argv.indexOf('--fix'), 1, 'fix');
+  process.argv.push('fix');
+}
+
+main().catch(err => {
+  console.error(`Error: ${err.message}`);
+  process.exit(1);
+});
